@@ -1,0 +1,10 @@
+*
+!Dockerfile
+!Dockerfile.nginx
+!nginx.conf
+!compatibility.patch
+!test_compatibility.ts
+!test_cloudflare_owner.ts
+!cloudflare-owner.ts
+!explorer/
+!explorer/**

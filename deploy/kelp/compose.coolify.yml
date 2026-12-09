@@ -1,0 +1,109 @@
+x-app: &app
+  build:
+    context: .
+    dockerfile: Dockerfile
+    args:
+      GBRAIN_SOURCE_REVISION: eb74799ee8d3debeea34cdd7cd2f30a3406e11af
+  environment:
+    # This Postgres is isolated on the Compose network and has no TLS listener.
+    DATABASE_URL: postgresql://postgres:${GBRAIN_PG_PASSWORD:?}@pgvector:5432/gbrain?sslmode=disable
+    AI_GATEWAY_API_KEY: ${AI_GATEWAY_API_KEY:?}
+    GROQ_API_KEY: ${GROQ_API_KEY:-}
+    ZEROENTROPY_API_KEY: ${ZEROENTROPY_API_KEY:-}
+    GBRAIN_BRAIN_REMOTE: ${GBRAIN_BRAIN_REMOTE:-}
+    GBRAIN_BRAIN_BRANCH: ${GBRAIN_BRAIN_BRANCH:-}
+    GBRAIN_ADMIN_BOOTSTRAP_TOKEN: ${GBRAIN_ADMIN_BOOTSTRAP_TOKEN:?}
+    GBRAIN_PG_NOTICES: "0"
+    GBRAIN_HTTP_CORS_ORIGIN: ${GBRAIN_PUBLIC_URL:?}
+    GBRAIN_CF_ACCESS_ISSUER: ${GBRAIN_CF_ACCESS_ISSUER:?}
+    GBRAIN_CF_ACCESS_AUD: ${GBRAIN_CF_ACCESS_AUD:?}
+    GBRAIN_CF_OWNER_EMAIL: ${GBRAIN_CF_OWNER_EMAIL:?}
+    GBRAIN_CYCLE_SKIP_PHASES: propose_takes,grade_takes,calibration_profile
+  volumes:
+    - gbrain-config:/root/.gbrain
+    - gbrain-brain:/brain
+    # The writer's sibling reservation must survive container recreation too.
+    # Keep /brain as an alias for existing tooling; claim the durable-parent path.
+    - gbrain-config:/worktrees
+    - gbrain-brain:/worktrees/brain
+
+services:
+  pgvector:
+    image: pgvector/pgvector:pg16@sha256:7d400e340efb42f4d8c9c12c6427adb253f726881a9985d2a471bf0eed824dff
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${GBRAIN_PG_PASSWORD:?}
+      POSTGRES_DB: gbrain
+    volumes:
+      - gbrain-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U postgres -d gbrain]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  # Prevent accidental empty-brain initialization. Do not run `gbrain init`:
+  # restored config, schema, embeddings, model choices and tokens are retained.
+  state-check:
+    <<: *app
+    restart: "no"
+    depends_on:
+      pgvector:
+        condition: service_healthy
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        test -s /root/.gbrain/config.json
+        test -d /brain/.git
+        test -f /root/.gbrain/.migration-ready
+        bun -e 'import postgres from "#postgres"; import { LATEST_VERSION } from "./src/core/migrate.ts"; const sql = postgres(process.env.DATABASE_URL); try { const [row] = await sql`SELECT to_regclass('\''public.pages'\'') IS NOT NULL AS restored`; if (!row.restored) throw new Error("Restore the gbrain database before starting MCP"); const [schema] = await sql`SELECT value FROM config WHERE key='\''version'\''`; if (Number(schema?.value ?? 0) < LATEST_VERSION) throw new Error("Complete the coordinated GBrain upgrade before deployment; see deploy/kelp/README.md"); } finally { await sql.end(); }'
+
+  mcp:
+    <<: *app
+    restart: unless-stopped
+    depends_on:
+      state-check:
+        condition: service_completed_successfully
+    # Preserve native MCP and owner-dashboard authentication behind Access.
+    command: [serve, --http, --port, "8080", --bind, 0.0.0.0, --public-url, "${GBRAIN_PUBLIC_URL:?}"]
+    healthcheck:
+      test: [CMD, bun, -e, "const r = await fetch('http://127.0.0.1:8080/health'); process.exit(r.ok ? 0 : 1)"]
+      interval: 30s
+      timeout: 10s
+      start_period: 60s
+      retries: 3
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.nginx
+    expose: ["8080"]
+    restart: unless-stopped
+    depends_on:
+      mcp:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, wget, -q, --spider, http://127.0.0.1:8080/health]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  autopilot:
+    <<: *app
+    restart: unless-stopped
+    depends_on:
+      mcp:
+        condition: service_healthy
+    command: [autopilot, --repo, /worktrees/brain]
+    stop_grace_period: 45s
+
+volumes:
+  gbrain-pgdata:
+    external: true
+    name: coolify-gbrain-pgdata
+  gbrain-config:
+    external: true
+    name: coolify-gbrain-config
+  gbrain-brain:
+    external: true
+    name: coolify-gbrain-brain

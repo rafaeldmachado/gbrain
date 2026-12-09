@@ -1,0 +1,2 @@
+# Unified diffs require a literal space on empty context lines.
+compatibility.patch whitespace=-blank-at-eol,-blank-at-eof
