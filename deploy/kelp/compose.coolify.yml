@@ -3,7 +3,7 @@ x-app: &app
     context: .
     dockerfile: Dockerfile
     args:
-      GBRAIN_SOURCE_REVISION: eb74799ee8d3debeea34cdd7cd2f30a3406e11af
+      GBRAIN_SOURCE_REVISION: 8c0b5c12a9f811c8eca1035b396b59d9e6ef72b2
   environment:
     # This Postgres is isolated on the Compose network and has no TLS listener.
     DATABASE_URL: postgresql://postgres:${GBRAIN_PG_PASSWORD:?}@pgvector:5432/gbrain?sslmode=disable

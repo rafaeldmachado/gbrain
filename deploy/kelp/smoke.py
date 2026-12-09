@@ -14,7 +14,7 @@ def main():
     parser.add_argument("--url", required=True)
     parser.add_argument("--public-url", help="Canonical origin when using a local probe URL")
     parser.add_argument("--env-file", type=Path, required=True)
-    parser.add_argument("--version", default="0.60.654.0")
+    parser.add_argument("--version", default="0.60.826.0")
     parser.add_argument("--access", action="store_true", help="Include existing Cloudflare service credentials")
     args = parser.parse_args()
     values = dict(

@@ -20,6 +20,13 @@ all three volumes together before a schema upgrade. The image builds the
 pinned GBrain release with the Kelp owner login and Markdown explorer and
 runs their tests during the build.
 
+GBrain v0.60.826.0 requires schema 349. For an existing brain, stop MCP and
+autopilot, capture a consistent backup, and use the candidate image to run
+`gbrain init --migrate-only --non-interactive --json` with the existing
+database connection. Confirm schema 349 before starting the candidate. If
+rolling back after migration, restore the database, configuration and
+Markdown checkout together before starting the previous image.
+
 Run the public smoke check with a protected file containing the existing
 Access client credentials, owner bootstrap token and MCP token.
 

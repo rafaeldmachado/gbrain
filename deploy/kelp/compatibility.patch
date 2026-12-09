@@ -79,12 +79,18 @@
    await mountSpa(app, ctx);
 --- a/admin/src/pages/Login.tsx
 +++ b/admin/src/pages/Login.tsx
-@@ -18,3 +18,3 @@
-     setMcpUrl(undefined); setDiscoveryError(''); setCopied(false);
+@@ -21,7 +21,7 @@ export function LoginPage({ onLogin }: { onLogin: () => void }) {
+     let active = true; const controller = new AbortController();
+     const timeout = setTimeout(() => controller.abort(), 10_000);
+     setMcpUrl(undefined); setDiscoveryError(''); setCopied('');
 -    void fetch('/.well-known/gbrain', { credentials: 'omit', redirect: 'error', cache: 'no-store', signal: controller.signal })
 +    void fetch('/.well-known/gbrain', { credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal: controller.signal })
        .then(async response => {
-@@ -33,2 +33,15 @@
+         if (!response.ok) throw new Error('Server discovery is unavailable.');
+         const info = await response.json();
+@@ -37,6 +37,19 @@ export function LoginPage({ onLogin }: { onLogin: () => void }) {
+       }).finally(() => clearTimeout(timeout));
+     return () => { active = false; clearTimeout(timeout); controller.abort(); };
    }, [discoveryAttempt]);
 +  const signInWithCloudflare = async () => {
 +    setError(''); setLoading(true);
@@ -100,21 +106,30 @@
 +    } finally { setLoading(false); }
 +  };
    const submit = async (event: FormEvent) => {
-@@ -44,3 +57,7 @@
+     event.preventDefault(); setError(''); setLoading(true);
+     try { await api.login(token); setToken(''); onLogin(); }
+@@ -48,6 +61,11 @@ export function LoginPage({ onLogin }: { onLogin: () => void }) {
+   };
+   return <div className="login-page"><section className="login-box" aria-labelledby="owner-login-title" style={{ maxWidth: 560 }}>
      <h1 id="owner-login-title" className="login-logo">GBrain owner login</h1>
--    <p style={{ marginBottom: 16 }}>Ask the agent that administers the brain host for a login link. Ordinary MCP clients cannot create owner login links, even with an admin scope.</p>
 +    <p style={{ marginBottom: 16 }}>Sign in with your Cloudflare account to open this dashboard.</p>
 +    <button type="button" className="btn btn-primary" disabled={loading} onClick={signInWithCloudflare}
 +      style={{ width: '100%', marginBottom: 16 }}>{loading ? 'Signing in…' : 'Continue with Cloudflare'}</button>
 +    {error && <p role="alert" className="login-error">{error}</p>}
 +    <details><summary>Other sign-in options</summary>
-     {requestId && <p role="status" style={{ marginBottom: 16 }}>A client connection is waiting for owner approval. The prompt below preserves that request when you open the login link in another browser or tab.</p>}
-@@ -62,4 +79,4 @@
+     <p style={{ marginBottom: 16 }}>If this is your brain, approve from this browser. On the computer that runs the brain, run this command in your own terminal, then open the link it prints here. The link signs this browser in as the owner, so never paste it into a chat with an assistant.</p>
+     {requestId && <p role="status" style={{ marginBottom: 16 }}>A client connection is waiting for your approval. The command keeps that request, so its link opens the approval page.</p>}
+     {command && <><label htmlFor="owner-login-command">Owner login command</label>
+@@ -70,8 +88,8 @@ export function LoginPage({ onLogin }: { onLogin: () => void }) {
+         <label htmlFor="owner-bootstrap-token">Owner bootstrap credential</label>
+         <input id="owner-bootstrap-token" type="password" autoComplete="off" value={token} disabled={loading} onChange={event => setToken(event.target.value)} />
          <button type="submit" className="btn btn-primary" style={{ width: '100%', marginTop: 12 }} disabled={loading || !token.trim()}>{loading ? 'Signing in…' : 'Sign in as owner'}</button>
 -        {error && <p role="alert" className="login-error">{error}</p>}
        </form>
-+    </details>
      </details>
++    </details>
+   </section></div>;
+ }
 --- a/admin/src/App.tsx
 +++ b/admin/src/App.tsx
 @@ -1,2 +1,2 @@
