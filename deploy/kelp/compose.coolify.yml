@@ -1,7 +1,8 @@
 x-app: &app
-  build:
+  build: &app-build
     context: .
     dockerfile: Dockerfile
+    target: runtime
     args:
       GBRAIN_SOURCE_REVISION: 8c0b5c12a9f811c8eca1035b396b59d9e6ef72b2
   environment:
@@ -42,27 +43,30 @@ services:
       timeout: 5s
       retries: 30
 
-  # Prevent accidental empty-brain initialization. Do not run `gbrain init`:
-  # restored config, schema, embeddings, model choices and tokens are retained.
-  state-check:
+  # Coolify stops the previous Compose containers before starting the candidate.
+  # Back up and migrate any pending schema before allowing application writers.
+  schema-upgrade:
     <<: *app
+    build:
+      <<: *app-build
+      target: schema-upgrade
     restart: "no"
     depends_on:
       pgvector:
         condition: service_healthy
-    entrypoint: [/bin/sh, -ec]
-    command:
-      - |
-        test -s /root/.gbrain/config.json
-        test -d /brain/.git
-        test -f /root/.gbrain/.migration-ready
-        bun -e 'import postgres from "#postgres"; import { LATEST_VERSION } from "./src/core/migrate.ts"; const sql = postgres(process.env.DATABASE_URL); try { const [row] = await sql`SELECT to_regclass('\''public.pages'\'') IS NOT NULL AS restored`; if (!row.restored) throw new Error("Restore the gbrain database before starting MCP"); const [schema] = await sql`SELECT value FROM config WHERE key='\''version'\''`; if (Number(schema?.value ?? 0) < LATEST_VERSION) throw new Error("Complete the coordinated GBrain upgrade before deployment; see deploy/kelp/README.md"); } finally { await sql.end(); }'
+    entrypoint: ["bun", "run", "/app/schema-upgrade.ts"]
+    volumes:
+      - gbrain-config:/root/.gbrain
+      - gbrain-brain:/brain
+      - gbrain-config:/worktrees
+      - gbrain-brain:/worktrees/brain
+      - gbrain-upgrade-backups:/upgrade-backups
 
   mcp:
     <<: *app
     restart: unless-stopped
     depends_on:
-      state-check:
+      schema-upgrade:
         condition: service_completed_successfully
     # Preserve native MCP and owner-dashboard authentication behind Access.
     command: [serve, --http, --port, "8080", --bind, 0.0.0.0, --public-url, "${GBRAIN_PUBLIC_URL:?}"]
@@ -107,3 +111,6 @@ volumes:
   gbrain-brain:
     external: true
     name: coolify-gbrain-brain
+  gbrain-upgrade-backups:
+    external: true
+    name: coolify-gbrain-upgrade-backups

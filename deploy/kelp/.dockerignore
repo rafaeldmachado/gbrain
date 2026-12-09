@@ -8,3 +8,4 @@
 !cloudflare-owner.ts
 !explorer/
 !explorer/**
+!schema-upgrade.ts
