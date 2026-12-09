@@ -1,3 +1,4 @@
+ARG PG_IMAGE=pgvector/pgvector:pg16@sha256:7d400e340efb42f4d8c9c12c6427adb253f726881a9985d2a471bf0eed824dff
 ARG BUN_IMAGE=oven/bun:1.4.4@sha256:1d22548f177f4ff38e0c15baa3c2c46c6c2060ba2d1bc573bb4720b407548f1d
 
 FROM ${BUN_IMAGE} AS gbrain-source
@@ -5,7 +6,9 @@ ARG GBRAIN_SOURCE_REVISION
 ADD https://codeload.github.com/rafaeldmachado/gbrain/tar.gz/${GBRAIN_SOURCE_REVISION} /tmp/source.tgz
 RUN mkdir /upstream && tar -xzf /tmp/source.tgz --strip-components=1 -C /upstream
 
-FROM ${BUN_IMAGE}
+FROM ${PG_IMAGE} AS pg-tools
+
+FROM ${BUN_IMAGE} AS runtime
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates ffmpeg \
@@ -41,3 +44,11 @@ RUN printf '#!/bin/sh\nexec bun run /app/src/cli.ts "$@"\n' > /usr/local/bin/gbr
     && chmod +x /usr/local/bin/gbrain
 ENV GBRAIN_PG_NOTICES=0
 ENTRYPOINT ["gbrain"]
+
+FROM runtime AS schema-upgrade
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libpq5 gzip \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=pg-tools /usr/lib/postgresql/16/bin/pg_dump /usr/lib/postgresql/16/bin/pg_restore /usr/local/bin/
+RUN pg_dump --version && pg_restore --version
+COPY schema-upgrade.ts ./schema-upgrade.ts
